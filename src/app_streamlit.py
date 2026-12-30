@@ -11,17 +11,22 @@ MODEL_PATH = "models/model.joblib"
 LE_PATH = "models/label_encoder.joblib"
 DATA_PATH = "data/dataset_updated.csv" if os.path.exists("data/dataset_updated.csv") else "data/dataset.csv"
 
-# Load model and label encoder if available
-if not os.path.exists(MODEL_PATH):
-    st.error("Model not found. Run train_model.py first and place model.joblib in models/")
-else:
-    model = joblib.load(MODEL_PATH)
-    le = joblib.load(LE_PATH)
+# Only load trusted artifacts produced by the training script.
+if any(not os.path.isfile(path) or os.path.getsize(path) <= 1
+       for path in (MODEL_PATH, LE_PATH)):
+    st.error("Run python src/train_model.py from the repository root first.")
+    st.stop()
 
-# Load dataset columns to get symptom list
+model = joblib.load(MODEL_PATH)
+le = joblib.load(LE_PATH)
 df = pd.read_csv(DATA_PATH)
-symptoms = [c for c in df.columns if c != 'disease']
+# The extended CSV contains additional columns that the model never saw.
+symptoms = list(getattr(model, "feature_names_in_", []))
+if not symptoms or not set(symptoms).issubset(df.columns):
+    st.error("Incompatible feature schema. Retrain with python src/train_model.py.")
+    st.stop()
 
+st.warning("Classroom demonstration using synthetic data. Use fictional inputs only.")
 st.title("Symptom-based Disease Detector + Chatbot")
 
 st.markdown("Select symptoms you are experiencing (tick all that apply):")
@@ -32,7 +37,7 @@ for i, s in enumerate(symptoms):
         user_input[s] = st.checkbox(s.replace('_',' ').capitalize(), key=s)
 
 if st.button("Predict Disease"):
-    X_input = np.array([int(user_input[s]) for s in symptoms]).reshape(1, -1)
+    X_input = pd.DataFrame([{s: int(user_input[s]) for s in symptoms}], columns=symptoms)
     pred_idx = model.predict(X_input)[0]
     pred = le.inverse_transform([pred_idx])[0]
     st.success(f"Predicted disease: **{pred}**")
